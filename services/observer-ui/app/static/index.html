@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Driver Drowsiness Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    ::-webkit-scrollbar{width:6px;height:6px}
+    ::-webkit-scrollbar-track{background:#1f2937}
+    ::-webkit-scrollbar-thumb{background:#4b5563;border-radius:3px}
+    .gauge-fill{transition:width 0.4s cubic-bezier(0.4,0,0.2,1)}
+    @keyframes pulse-ring{0%{box-shadow:0 0 0 0 rgba(239,68,68,.5)}70%{box-shadow:0 0 0 8px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+    .pulse-alert{animation:pulse-ring 1.5s ease-out infinite}
+    @keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+    .blink{animation:blink 1.2s ease-in-out infinite}
+    @keyframes fade-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+    .fade-in{animation:fade-in .3s ease-out}
+    .tab-active{border-bottom:2px solid #3b82f6;color:#93c5fd}
+    .tab-inactive{border-bottom:2px solid transparent;color:#9ca3af}
+    .tab-inactive:hover{color:#e5e7eb}
+    .toggle-bg:after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;background:white;border-radius:50%;transition:transform .2s}
+    input:checked+.toggle-bg{background-color:#2563eb}
+    input:checked+.toggle-bg:after{transform:translateX(20px)}
+    input[type=range]{accent-color:#3b82f6}
+    .card-alert{box-shadow:0 0 0 1px #ef4444,0 0 16px rgba(239,68,68,.2)}
+    .score-alert{background:linear-gradient(90deg,#16a34a,#22c55e)}
+    .score-warn{background:linear-gradient(90deg,#ca8a04,#eab308)}
+    .score-drowsy{background:linear-gradient(90deg,#dc2626,#ef4444)}
+    .section-card{background:#1e2433;border:1px solid #2d3748;border-radius:.75rem}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .spin{animation:spin 1s linear infinite}
+    @keyframes dot-pulse{0%,80%,100%{opacity:.3}40%{opacity:1}}
+    .dot-pulse span{animation:dot-pulse 1.4s ease-in-out infinite}
+    .dot-pulse span:nth-child(2){animation-delay:.2s}
+    .dot-pulse span:nth-child(3){animation-delay:.4s}
+  </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen flex flex-col">
+
+<!-- Header -->
+<header class="bg-gray-900 border-b border-gray-800 px-6 py-3 flex items-center justify-between shrink-0">
+  <div class="flex items-center gap-3">
+    <svg class="w-7 h-7 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12"/>
+    </svg>
+    <div>
+      <h1 class="text-sm font-bold tracking-wide text-white">Driver Drowsiness Monitor</h1>
+      <p class="text-xs text-gray-500">Distributed Fleet Monitoring System</p>
+    </div>
+  </div>
+  <div class="flex items-center gap-4">
+    <div class="flex items-center gap-1.5 text-xs">
+      <span id="live-dot" class="w-2 h-2 rounded-full bg-gray-600 inline-block"></span>
+      <span id="live-text" class="text-gray-500">Connecting...</span>
+    </div>
+    <span id="last-updated" class="text-xs text-gray-600 font-mono">--:--:--</span>
+    <div id="refresh-spinner" style="opacity:0;transition:opacity .2s">
+      <svg class="w-4 h-4 text-blue-400 spin" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+      </svg>
+    </div>
+  </div>
+</header>
+
+<!-- Stats Bar -->
+<div class="bg-gray-900 border-b border-gray-800 px-6 py-2 flex flex-wrap gap-5 text-xs text-gray-400 shrink-0">
+  <span>Vehicles: <span id="stat-total" class="text-white font-bold">-</span></span>
+  <span>Active Alerts: <span id="stat-alerts" class="font-bold text-white">-</span></span>
+  <span class="text-green-400">Alert: <span id="stat-alert-count" class="font-bold">-</span></span>
+  <span class="text-yellow-400">Uncertain: <span id="stat-uncertain-count" class="font-bold">-</span></span>
+  <span class="text-red-400">Drowsy: <span id="stat-drowsy-count" class="font-bold">-</span></span>
+  <span class="ml-auto text-gray-600">Simulating: <span id="stat-simulating" class="text-blue-400 font-bold">0</span></span>
+</div>
+
+<!-- Tab Nav -->
+<nav class="bg-gray-900 border-b border-gray-800 px-6 flex shrink-0">
+  <button data-tab="fleet"    class="tab-btn tab-active   px-4 py-2.5 text-sm font-medium focus:outline-none">Fleet Monitor</button>
+  <button data-tab="alerts"   class="tab-btn tab-inactive px-4 py-2.5 text-sm font-medium focus:outline-none">
+    Alert History
+    <span id="alert-badge" class="hidden ml-1.5 bg-red-600 text-white text-xs px-1.5 py-0.5 rounded-full font-bold"></span>
+  </button>
+  <button data-tab="config"   class="tab-btn tab-inactive px-4 py-2.5 text-sm font-medium focus:outline-none">Configuration</button>
+  <button data-tab="simulate" class="tab-btn tab-inactive px-4 py-2.5 text-sm font-medium focus:outline-none">
+    Simulate
+    <span id="sim-badge" class="hidden ml-1.5 bg-blue-600 text-white text-xs px-1.5 py-0.5 rounded-full font-bold"></span>
+  </button>
+</nav>
+
+<!-- Main -->
+<main class="flex-1 overflow-auto p-5">
+
+  <!-- Fleet Monitor -->
+  <div id="tab-fleet" class="tab-content">
+    <div id="fleet-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      <div class="col-span-full text-gray-500 text-sm py-10 text-center">
+        No vehicles yet.<br/>
+        <span class="text-xs">Go to the <button onclick="showTab('simulate')" class="text-blue-400 underline">Simulate tab</button> and add vehicles, or run <code class="bg-gray-800 px-1 rounded">make up</code>.</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alert History -->
+  <div id="tab-alerts" class="tab-content hidden">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-sm font-semibold text-gray-300">Recent Alerts</h2>
+      <div class="flex items-center gap-2">
+        <label class="text-xs text-gray-500">Limit:</label>
+        <select id="alerts-limit" class="bg-gray-800 border border-gray-700 text-sm rounded px-2 py-1 text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
+          <option value="20">20</option><option value="50" selected>50</option>
+          <option value="100">100</option><option value="500">500</option>
+        </select>
+      </div>
+    </div>
+    <div id="alerts-list" class="space-y-2"></div>
+  </div>
+
+  <!-- Configuration -->
+  <div id="tab-config" class="tab-content hidden">
+    <div class="max-w-lg space-y-4">
+      <div class="section-card p-5 space-y-5">
+        <h2 class="text-sm font-semibold text-gray-300 border-b border-gray-700 pb-3">Runtime Configuration</h2>
+        <div>
+          <div class="flex justify-between items-center mb-2">
+            <label class="text-sm text-gray-300">Alertness Threshold</label>
+            <span id="threshold-display" class="text-blue-400 font-bold font-mono text-sm">0.45</span>
+          </div>
+          <input type="range" id="threshold-slider" min="0" max="1" step="0.01" value="0.45"
+            oninput="document.getElementById('threshold-display').textContent=parseFloat(this.value).toFixed(2)"
+            class="w-full h-1.5 cursor-pointer"/>
+          <p class="text-xs text-gray-500 mt-1.5">Score below this triggers DROWSY alert. Lower = less sensitive.</p>
+        </div>
+        <div class="flex items-center justify-between">
+          <div>
+            <label class="text-sm text-gray-300">Alerts Enabled</label>
+            <p class="text-xs text-gray-500">Toggle all alert generation</p>
+          </div>
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input type="checkbox" id="alerts-enabled-toggle" checked class="sr-only"/>
+            <div class="toggle-bg relative w-11 h-6 bg-gray-700 rounded-full transition-colors"></div>
+          </label>
+        </div>
+        <div>
+          <label class="text-sm text-gray-300 block mb-2">Sampling Interval (seconds)</label>
+          <input type="number" id="sampling-interval" value="2" min="1" max="60"
+            class="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-white w-28 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"/>
+          <p class="text-xs text-gray-500 mt-1.5">How often sensors should publish.</p>
+        </div>
+        <div class="flex items-center gap-3 pt-1">
+          <button onclick="applyConfig()" id="config-apply-btn"
+            class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-sm font-medium transition-colors">
+            Apply Changes
+          </button>
+          <button onclick="fetchConfig()" class="bg-gray-700 hover:bg-gray-600 text-gray-200 px-4 py-2 rounded-lg text-sm transition-colors">Reload</button>
+          <span id="config-feedback" class="text-sm"></span>
+        </div>
+      </div>
+      <div class="section-card p-5">
+        <h3 class="text-sm font-semibold text-gray-400 mb-3">Current Applied Config</h3>
+        <pre id="config-display" class="text-xs text-gray-400 font-mono whitespace-pre-wrap">Loading...</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Simulate -->
+  <div id="tab-simulate" class="tab-content hidden">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h2 class="text-sm font-semibold text-gray-300">Vehicle Simulator</h2>
+        <p class="text-xs text-gray-500 mt-0.5">Add virtual vehicles that automatically send telemetry to the manager</p>
+      </div>
+      <button onclick="openAddModal()"
+        class="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+        </svg>
+        Add Vehicle
+      </button>
+    </div>
+
+    <!-- Simulation mode legend -->
+    <div class="flex flex-wrap gap-2 mb-4">
+      <span class="text-xs text-gray-600">Modes:</span>
+      <span class="text-xs bg-gray-800 px-2 py-0.5 rounded text-gray-400"><span class="text-green-400 font-bold">Realistic</span> — 75% alert / 10% uncertain / 15% drowsy</span>
+      <span class="text-xs bg-gray-800 px-2 py-0.5 rounded text-gray-400"><span class="text-green-400 font-bold">Always Alert</span> — stays alert</span>
+      <span class="text-xs bg-gray-800 px-2 py-0.5 rounded text-gray-400"><span class="text-red-400 font-bold">Always Drowsy</span> — triggers alert immediately</span>
+      <span class="text-xs bg-gray-800 px-2 py-0.5 rounded text-gray-400"><span class="text-yellow-400 font-bold">Cycling</span> — alert ↔ drowsy every 12s</span>
+      <span class="text-xs bg-gray-800 px-2 py-0.5 rounded text-gray-400"><span class="text-orange-400 font-bold">Degrading</span> — slowly falls asleep, then resets</span>
+    </div>
+
+    <div id="sim-vehicles-list" class="space-y-3"></div>
+  </div>
+
+</main>
+
+<!-- Add Vehicle Modal -->
+<div id="add-vehicle-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+  <div class="section-card p-6 w-full max-w-sm space-y-4 shadow-2xl">
+    <h3 class="text-base font-bold text-white">Add Simulated Vehicle</h3>
+
+    <div>
+      <label class="text-xs text-gray-400 block mb-1.5">Vehicle ID</label>
+      <input id="modal-vehicle-id" type="text" placeholder="e.g. vehicle-3"
+        class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+        onkeydown="if(event.key==='Enter')addVehicle()"/>
+    </div>
+
+    <div>
+      <label class="text-xs text-gray-400 block mb-1.5">Simulation Mode</label>
+      <select id="modal-mode"
+        class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <option value="realistic">Realistic (random — 75% alert)</option>
+        <option value="always_alert">Always Alert</option>
+        <option value="always_drowsy">Always Drowsy (triggers alert)</option>
+        <option value="cycling">Cycling (alert ↔ drowsy every 12s)</option>
+        <option value="degrading">Degrading (gradually falls asleep)</option>
+      </select>
+    </div>
+
+    <div id="modal-error" class="hidden text-xs text-red-400"></div>
+
+    <div class="flex gap-3 pt-1">
+      <button onclick="addVehicle()"
+        class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg text-sm font-medium transition-colors">
+        Start Simulation
+      </button>
+      <button onclick="closeAddModal()"
+        class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg text-sm transition-colors">
+        Cancel
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ── Global state ───────────────────────────────────────────
+let currentTab = 'fleet';
+let currentConfig = {};
+const simVehicles = {};   // vehicleId -> vehicle object
+
+// ── Utilities ──────────────────────────────────────────────
+function rand(min, max) {
+  return Math.round((Math.random()*(max-min)+min)*1000)/1000;
+}
+
+function relTime(ts) {
+  const d = Math.round((Date.now()-new Date(ts))/1000);
+  if(d<5)   return 'just now';
+  if(d<60)  return d+'s ago';
+  if(d<3600)return Math.round(d/60)+'m ago';
+  return Math.round(d/3600)+'h ago';
+}
+
+function scoreColor(s){
+  if(s<0.35)return 'score-drowsy';
+  if(s<0.55)return 'score-warn';
+  return 'score-alert';
+}
+function scoreTextColor(s){
+  if(s<0.35)return 'text-red-400';
+  if(s<0.55)return 'text-yellow-400';
+  return 'text-green-400';
+}
+
+function stateBadgeHtml(state, active){
+  if(active||state==='DROWSY'){
+    return `<span class="blink inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-red-950 text-red-300 border border-red-700">
+      <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92z"/><path d="M11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"/></svg>
+      DROWSY</span>`;
+  }
+  if(state==='ALERT'){
+    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-green-950 text-green-300 border border-green-700">
+      <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z"/></svg>
+      ALERT</span>`;
+  }
+  if(state==='UNCERTAIN'){
+    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-yellow-950 text-yellow-300 border border-yellow-700">
+      <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zm-1 9a1 1 0 100-2 1 1 0 000 2z"/></svg>
+      UNCERTAIN</span>`;
+  }
+  return `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-gray-800 text-gray-400 border border-gray-600">${state||'—'}</span>`;
+}
+
+// ── Spinner / health ────────────────────────────────────────
+function showSpinner(){document.getElementById('refresh-spinner').style.opacity='1';}
+function hideSpinner(){document.getElementById('refresh-spinner').style.opacity='0';}
+
+async function fetchHealth(){
+  const dot=document.getElementById('live-dot');
+  const txt=document.getElementById('live-text');
+  try{
+    const r=await fetch('/health');
+    if(r.ok){dot.className='w-2 h-2 rounded-full bg-green-400 inline-block';txt.className='text-green-400';txt.textContent='Online';}
+    else throw 0;
+  }catch{dot.className='w-2 h-2 rounded-full bg-red-500 inline-block';txt.className='text-red-400';txt.textContent='Offline';}
+}
+
+// ── Fleet ───────────────────────────────────────────────────
+async function fetchVehicles(){
+  showSpinner();
+  try{
+    const r=await fetch('/api/v1/vehicles');
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const vehicles=await r.json();
+    renderFleet(vehicles);
+    updateStats(vehicles);
+    document.getElementById('last-updated').textContent=new Date().toLocaleTimeString();
+  }catch(e){
+    document.getElementById('fleet-grid').innerHTML=
+      `<div class="col-span-full text-red-400 text-sm py-6 text-center">Failed to load fleet.<br/><span class="text-gray-500 text-xs">${e.message}</span></div>`;
+  }finally{hideSpinner();}
+}
+
+function updateStats(vehicles){
+  const aActive=vehicles.filter(v=>v.activeAlert).length;
+  const aAlert=vehicles.filter(v=>v.driverState==='ALERT').length;
+  const aUncertain=vehicles.filter(v=>v.driverState==='UNCERTAIN').length;
+  const aDrowsy=vehicles.filter(v=>v.driverState==='DROWSY').length;
+  document.getElementById('stat-total').textContent=vehicles.length;
+  document.getElementById('stat-alerts').textContent=aActive;
+  document.getElementById('stat-alert-count').textContent=aAlert;
+  document.getElementById('stat-uncertain-count').textContent=aUncertain;
+  document.getElementById('stat-drowsy-count').textContent=aDrowsy;
+  const badge=document.getElementById('alert-badge');
+  if(aActive>0){badge.textContent=aActive;badge.classList.remove('hidden');}
+  else badge.classList.add('hidden');
+  // update sim badge
+  const simCount=Object.values(simVehicles).filter(v=>v.running).length;
+  const simBadge=document.getElementById('sim-badge');
+  document.getElementById('stat-simulating').textContent=simCount;
+  if(simCount>0){simBadge.textContent=simCount;simBadge.classList.remove('hidden');}
+  else simBadge.classList.add('hidden');
+}
+
+function renderFleet(vehicles){
+  const grid=document.getElementById('fleet-grid');
+  if(!vehicles.length){
+    grid.innerHTML=`<div class="col-span-full text-center py-12">
+      <div class="text-4xl mb-3">&#x1F697;</div>
+      <p class="text-gray-400 text-sm">No vehicles connected.</p>
+      <p class="text-gray-600 text-xs mt-1">Go to <button onclick="showTab('simulate')" class="text-blue-400 underline">Simulate</button> and add a vehicle, or run <code class="bg-gray-800 px-1 py-0.5 rounded">make up</code>.</p>
+    </div>`;
+    return;
+  }
+  grid.innerHTML=vehicles.map(v=>{
+    const pct=Math.round(v.alertnessScore*100);
+    const alertClass=v.activeAlert?'card-alert':'border border-gray-700/50 hover:border-gray-600';
+    return `<div class="section-card ${alertClass} p-5 transition-all duration-300 fade-in">
+      <div class="flex items-start justify-between mb-4">
+        <div>
+          <h3 class="font-bold text-white text-sm">${v.vehicleId}</h3>
+          <p class="text-xs text-gray-500 mt-0.5 font-mono">${v.lastDeviceId}</p>
+        </div>
+        ${stateBadgeHtml(v.driverState,v.activeAlert)}
+      </div>
+      <div class="mb-4">
+        <div class="flex justify-between items-center mb-1.5">
+          <span class="text-xs text-gray-400">Alertness Score</span>
+          <span class="font-mono text-sm font-bold ${scoreTextColor(v.alertnessScore)}">${pct}%</span>
+        </div>
+        <div class="w-full bg-gray-800 rounded-full h-2.5">
+          <div class="gauge-fill h-2.5 rounded-full ${scoreColor(v.alertnessScore)}" style="width:${pct}%"></div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between text-xs text-gray-500 border-t border-gray-700/50 pt-3">
+        <span>Last seen: <span class="text-gray-400">${relTime(v.lastTimestamp)}</span></span>
+        ${v.activeAlert
+          ?`<span class="text-red-400 font-bold pulse-alert rounded px-1.5 py-0.5 bg-red-950 border border-red-800">&#x26A0; ALERT</span>`
+          :`<span class="text-green-600">&#x2713; Normal</span>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Alerts ──────────────────────────────────────────────────
+async function fetchAlerts(){
+  const limit=document.getElementById('alerts-limit').value;
+  try{
+    const r=await fetch(`/api/v1/alerts?limit=${limit}`);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    renderAlerts(await r.json());
+  }catch(e){
+    document.getElementById('alerts-list').innerHTML=`<div class="text-red-400 text-sm py-4 text-center">${e.message}</div>`;
+  }
+}
+
+function renderAlerts(alerts){
+  const list=document.getElementById('alerts-list');
+  if(!alerts.length){
+    list.innerHTML=`<div class="text-center py-10"><div class="text-3xl mb-2">&#x1F514;</div><p class="text-gray-500 text-sm">No alerts yet.</p></div>`;
+    return;
+  }
+  list.innerHTML=alerts.map(a=>{
+    const raised=a.status==='RAISED';
+    return `<div class="fade-in flex items-start gap-3 section-card p-4 border-l-4 ${raised?'border-red-500':'border-green-500'}">
+      <div class="mt-0.5 text-lg">${raised?'&#x1F534;':'&#x1F7E2;'}</div>
+      <div class="flex-1 min-w-0">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span class="font-bold text-sm ${raised?'text-red-300':'text-green-300'}">${a.status}</span>
+          <span class="text-gray-400 text-sm">&#x2014; ${a.vehicleId}</span>
+          <span class="ml-auto text-gray-500 text-xs font-mono">${new Date(a.timestamp).toLocaleString()}</span>
+        </div>
+        <p class="text-gray-300 text-sm mt-1">${a.reason}</p>
+        <p class="text-gray-700 text-xs mt-1 font-mono truncate" title="${a.id}">${a.id}</p>
+      </div>
+    </div>`;
+  }).join('');
+}
+document.getElementById('alerts-limit').addEventListener('change',()=>{if(currentTab==='alerts')fetchAlerts();});
+
+// ── Config ──────────────────────────────────────────────────
+async function fetchConfig(){
+  try{
+    const r=await fetch('/api/v1/config',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const cfg=await r.json();
+    currentConfig=cfg;
+    if(cfg.alertnessThreshold!=null){
+      document.getElementById('threshold-slider').value=cfg.alertnessThreshold;
+      document.getElementById('threshold-display').textContent=parseFloat(cfg.alertnessThreshold).toFixed(2);
+    }
+    if(cfg.alertsEnabled!=null) document.getElementById('alerts-enabled-toggle').checked=cfg.alertsEnabled;
+    if(cfg.defaultSamplingIntervalSec!=null) document.getElementById('sampling-interval').value=cfg.defaultSamplingIntervalSec;
+    document.getElementById('config-display').textContent=JSON.stringify(cfg,null,2);
+  }catch(e){document.getElementById('config-display').textContent='Failed: '+e.message;}
+}
+
+async function applyConfig(){
+  const btn=document.getElementById('config-apply-btn');
+  const fb=document.getElementById('config-feedback');
+  const payload={
+    alertnessThreshold:parseFloat(document.getElementById('threshold-slider').value),
+    alertsEnabled:document.getElementById('alerts-enabled-toggle').checked,
+    defaultSamplingIntervalSec:parseInt(document.getElementById('sampling-interval').value,10),
+  };
+  btn.disabled=true;btn.textContent='Applying...';
+  try{
+    const r=await fetch('/api/v1/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const cfg=await r.json();
+    currentConfig=cfg;
+    document.getElementById('config-display').textContent=JSON.stringify(cfg,null,2);
+    fb.textContent='&#x2713; Applied';fb.className='text-sm text-green-400';
+    setTimeout(()=>{fb.textContent='';},3000);
+  }catch(e){fb.textContent='&#x2717; '+e.message;fb.className='text-sm text-red-400';}
+  finally{btn.disabled=false;btn.textContent='Apply Changes';}
+}
+
+// ── Vehicle Simulator ───────────────────────────────────────
+let vehicleCounter = 1;
+
+function generateSample(vehicleId, mode){
+  const v=simVehicles[vehicleId];
+  let score,state;
+  switch(mode){
+    case 'always_alert':
+      score=rand(0.65,1.0);state='ALERT';break;
+    case 'always_drowsy':
+      score=rand(0.05,0.35);state='DROWSY';break;
+    case 'cycling':{
+      const phase=Math.floor(Date.now()/12000)%2;
+      if(phase===0){score=rand(0.65,0.95);state='ALERT';}
+      else{score=rand(0.10,0.40);state='DROWSY';}
+      break;
+    }
+    case 'degrading':{
+      if(v._deg==null)v._deg=0.95;
+      v._deg=Math.max(0.05,v._deg-0.03);
+      if(v._deg<=0.05)v._deg=0.95;
+      score=v._deg;
+      state=score<0.35?'DROWSY':score<0.55?'UNCERTAIN':'ALERT';
+      break;
+    }
+    default:{// realistic
+      const r=Math.random();
+      if(r<0.15){score=rand(0.05,0.35);state='DROWSY';}
+      else if(r<0.25){score=rand(0.35,0.55);state='UNCERTAIN';}
+      else{score=rand(0.55,1.0);state='ALERT';}
+    }
+  }
+  return {score:parseFloat(score.toFixed(3)),state};
+}
+
+async function tickVehicle(vehicleId){
+  const v=simVehicles[vehicleId];
+  if(!v||!v.running)return;
+  const {score,state}=generateSample(vehicleId,v.mode);
+  const payload={
+    deviceId:v.deviceId,vehicleId:vehicleId,
+    timestamp:new Date().toISOString(),
+    alertnessScore:score,driverState:state,
+  };
+  try{
+    const r=await fetch('/api/v1/telemetry',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const data=await r.json();
+    v.lastScore=score;v.lastState=state;v.lastTick=Date.now();v.lastAlert=data.commandIssued;
+    refreshSimCard(vehicleId);
+  }catch(e){/* silently ignore network errors */}
+}
+
+function startVehicle(vehicleId){
+  const v=simVehicles[vehicleId];
+  if(!v||v.running)return;
+  v.running=true;
+  tickVehicle(vehicleId);
+  v.interval=setInterval(()=>tickVehicle(vehicleId),2000);
+  refreshSimCard(vehicleId);
+}
+
+function stopVehicle(vehicleId){
+  const v=simVehicles[vehicleId];
+  if(!v)return;
+  clearInterval(v.interval);v.interval=null;v.running=false;
+  refreshSimCard(vehicleId);
+}
+
+function removeVehicle(vehicleId){
+  stopVehicle(vehicleId);
+  delete simVehicles[vehicleId];
+  renderSimList();
+}
+
+function changeMode(vehicleId,mode){
+  const v=simVehicles[vehicleId];
+  if(!v)return;
+  v.mode=mode;v._deg=0.95;
+}
+
+function modeLabel(mode){
+  const map={realistic:'Realistic',always_alert:'Always Alert',always_drowsy:'Always Drowsy',cycling:'Cycling',degrading:'Degrading'};
+  return map[mode]||mode;
+}
+function modeColor(mode){
+  if(mode==='always_alert')return 'text-green-400';
+  if(mode==='always_drowsy')return 'text-red-400';
+  if(mode==='cycling')return 'text-yellow-400';
+  if(mode==='degrading')return 'text-orange-400';
+  return 'text-blue-400';
+}
+
+function simCardHtml(vehicleId){
+  const v=simVehicles[vehicleId];
+  const pct=v.lastScore!=null?Math.round(v.lastScore*100):null;
+  const modeOpts=['realistic','always_alert','always_drowsy','cycling','degrading']
+    .map(m=>`<option value="${m}"${v.mode===m?' selected':''}>${modeLabel(m)}</option>`).join('');
+
+  return `<div id="sim-card-${vehicleId}" class="section-card p-4 fade-in">
+    <div class="flex flex-wrap items-center gap-3">
+      <!-- Vehicle info -->
+      <div class="flex items-center gap-2 min-w-0 flex-1">
+        <svg class="w-4 h-4 text-gray-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12"/>
+        </svg>
+        <div>
+          <span class="font-bold text-white text-sm">${vehicleId}</span>
+          <span class="text-gray-500 text-xs ml-2 font-mono">${v.deviceId}</span>
+        </div>
+      </div>
+
+      <!-- Status -->
+      <div class="flex items-center gap-1.5 text-xs">
+        ${v.running
+          ?`<span class="flex items-center gap-1 text-green-400"><span class="w-1.5 h-1.5 rounded-full bg-green-400 inline-block" style="animation:blink 1s ease-in-out infinite"></span>Running</span>`
+          :`<span class="flex items-center gap-1 text-gray-500"><span class="w-1.5 h-1.5 rounded-full bg-gray-500 inline-block"></span>Paused</span>`}
+      </div>
+
+      <!-- Mode selector -->
+      <select onchange="changeMode('${vehicleId}',this.value)"
+        class="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500">
+        ${modeOpts}
+      </select>
+
+      <!-- Controls -->
+      <div class="flex items-center gap-1.5">
+        ${v.running
+          ?`<button onclick="stopVehicle('${vehicleId}')" class="px-3 py-1 bg-yellow-900/50 border border-yellow-700 text-yellow-400 text-xs rounded hover:bg-yellow-900 transition-colors">Pause</button>`
+          :`<button onclick="startVehicle('${vehicleId}')" class="px-3 py-1 bg-green-900/50 border border-green-700 text-green-400 text-xs rounded hover:bg-green-900 transition-colors">Resume</button>`}
+        <button onclick="removeVehicle('${vehicleId}')"
+          class="px-3 py-1 bg-red-900/30 border border-red-800 text-red-400 text-xs rounded hover:bg-red-900/60 transition-colors">
+          Remove
+        </button>
+      </div>
+    </div>
+
+    <!-- Live telemetry strip -->
+    <div class="mt-3 pt-3 border-t border-gray-700/50 flex flex-wrap items-center gap-4 text-xs">
+      ${pct!=null?`
+      <div class="flex items-center gap-2 flex-1 min-w-32">
+        <span class="text-gray-500 shrink-0">Score</span>
+        <div class="flex-1 bg-gray-800 rounded-full h-1.5">
+          <div class="gauge-fill h-1.5 rounded-full ${scoreColor(v.lastScore)}" style="width:${pct}%"></div>
+        </div>
+        <span class="font-mono font-bold ${scoreTextColor(v.lastScore)} w-8 text-right">${pct}%</span>
+      </div>
+      <div>${stateBadgeHtml(v.lastState,false)}</div>
+      <span class="text-gray-600">Last: ${v.lastTick?relTime(v.lastTick):'—'}</span>
+      ${v.lastAlert?`<span class="text-red-400 font-bold">&#x26A1; Alert triggered</span>`:''}
+      `:`<span class="text-gray-600 dot-pulse"><span>.</span><span>.</span><span>.</span> waiting for first tick</span>`}
+      <span class="ml-auto text-gray-700 ${modeColor(v.mode)}">${modeLabel(v.mode)}</span>
+    </div>
+  </div>`;
+}
+
+function renderSimList(){
+  const list=document.getElementById('sim-vehicles-list');
+  const ids=Object.keys(simVehicles);
+  if(!ids.length){
+    list.innerHTML=`<div class="section-card p-10 text-center">
+      <div class="text-3xl mb-3">&#x1F697;</div>
+      <p class="text-gray-400 text-sm">No simulated vehicles.</p>
+      <p class="text-gray-600 text-xs mt-1">Click <span class="text-blue-400">"Add Vehicle"</span> above to start.</p>
+    </div>`;
+    return;
+  }
+  list.innerHTML=ids.map(id=>simCardHtml(id)).join('');
+}
+
+function refreshSimCard(vehicleId){
+  const el=document.getElementById(`sim-card-${vehicleId}`);
+  if(el) el.outerHTML=simCardHtml(vehicleId);
+}
+
+// ── Add Vehicle Modal ────────────────────────────────────────
+function openAddModal(){
+  // auto-suggest next vehicle id
+  const usedNums=Object.keys(simVehicles)
+    .map(id=>parseInt(id.replace(/\D/g,'')))
+    .filter(n=>!isNaN(n));
+  const next=usedNums.length?Math.max(...usedNums)+1:vehicleCounter;
+  document.getElementById('modal-vehicle-id').value=`vehicle-${next}`;
+  document.getElementById('modal-error').classList.add('hidden');
+  document.getElementById('add-vehicle-modal').classList.remove('hidden');
+  setTimeout(()=>document.getElementById('modal-vehicle-id').focus(),50);
+}
+
+function closeAddModal(){
+  document.getElementById('add-vehicle-modal').classList.add('hidden');
+}
+
+function addVehicle(){
+  const id=document.getElementById('modal-vehicle-id').value.trim();
+  const mode=document.getElementById('modal-mode').value;
+  const errEl=document.getElementById('modal-error');
+  if(!id){errEl.textContent='Vehicle ID is required.';errEl.classList.remove('hidden');return;}
+  if(simVehicles[id]){errEl.textContent=`"${id}" is already being simulated.`;errEl.classList.remove('hidden');return;}
+  simVehicles[id]={
+    deviceId:`sensor-${id}`,mode,running:false,
+    lastScore:null,lastState:null,lastTick:null,lastAlert:false,
+    interval:null,_deg:0.95,
+  };
+  vehicleCounter++;
+  renderSimList();
+  startVehicle(id);
+  closeAddModal();
+}
+
+// Close modal on backdrop click
+document.getElementById('add-vehicle-modal').addEventListener('click',function(e){
+  if(e.target===this)closeAddModal();
+});
+
+// ── Tab Routing ──────────────────────────────────────────────
+function showTab(name){
+  currentTab=name;
+  document.querySelectorAll('.tab-content').forEach(el=>el.classList.add('hidden'));
+  document.querySelectorAll('.tab-btn').forEach(el=>{el.classList.remove('tab-active');el.classList.add('tab-inactive');});
+  document.getElementById('tab-'+name).classList.remove('hidden');
+  const btn=document.querySelector(`[data-tab="${name}"]`);
+  if(btn){btn.classList.remove('tab-inactive');btn.classList.add('tab-active');}
+  if(name==='alerts')fetchAlerts();
+  if(name==='config')fetchConfig();
+}
+document.querySelectorAll('.tab-btn').forEach(btn=>btn.addEventListener('click',()=>showTab(btn.dataset.tab)));
+
+// ── Auto-refresh loop ────────────────────────────────────────
+async function tick(){
+  await fetchHealth();
+  if(currentTab==='fleet')  await fetchVehicles();
+  if(currentTab==='alerts') await fetchAlerts();
+}
+
+fetchHealth();
+fetchVehicles();
+setInterval(tick,2000);
+</script>
+</body>
+</html>

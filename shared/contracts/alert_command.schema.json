@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "alert_command.schema.json",
+  "title": "AlertCommand",
+  "type": "object",
+  "required": ["deviceId", "vehicleId", "timestamp", "command", "reason"],
+  "properties": {
+    "deviceId": { "type": "string", "minLength": 1 },
+    "vehicleId": { "type": "string", "minLength": 1 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "command": { "type": "string", "enum": ["ALERT_ON", "ALERT_OFF"] },
+    "reason": { "type": "string", "minLength": 1 }
+  },
+  "additionalProperties": false
+}

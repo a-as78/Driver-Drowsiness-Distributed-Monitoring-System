@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "driver_telemetry.schema.json",
+  "title": "DriverTelemetry",
+  "type": "object",
+  "required": ["deviceId", "vehicleId", "timestamp", "alertnessScore", "driverState"],
+  "properties": {
+    "deviceId": { "type": "string", "minLength": 1 },
+    "vehicleId": { "type": "string", "minLength": 1 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "alertnessScore": { "type": "number", "minimum": 0, "maximum": 1 },
+    "driverState": {
+      "type": "string",
+      "enum": ["ALERT", "DROWSY", "UNCERTAIN"]
+    }
+  },
+  "additionalProperties": false
+}

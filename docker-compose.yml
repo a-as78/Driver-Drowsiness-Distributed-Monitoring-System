@@ -1,0 +1,88 @@
+services:
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: drowsiness-mqtt
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  manager:
+    build:
+      context: ./services/manager
+    environment:
+      MANAGER_MQTT_BROKER: mqtt
+      MANAGER_MQTT_PORT: "1883"
+      MANAGER_ALERT_THRESHOLD: ${MANAGER_ALERT_THRESHOLD:-0.45}
+      MANAGER_ALERTS_ENABLED: ${MANAGER_ALERTS_ENABLED:-true}
+    depends_on:
+      - mqtt
+    ports:
+      - "8000:8000"
+
+  sensor_vehicle_1:
+    build:
+      context: ./services/sensor-simulator
+    environment:
+      SENSOR_DEVICE_ID: sensor-v1
+      SENSOR_VEHICLE_ID: vehicle-1
+      SENSOR_MQTT_BROKER: mqtt
+      SENSOR_MQTT_PORT: "1883"
+      SENSOR_INTERVAL_SEC: "2"
+    depends_on:
+      - mqtt
+
+  sensor_vehicle_2:
+    build:
+      context: ./services/sensor-simulator
+    environment:
+      SENSOR_DEVICE_ID: sensor-v2
+      SENSOR_VEHICLE_ID: vehicle-2
+      SENSOR_MQTT_BROKER: mqtt
+      SENSOR_MQTT_PORT: "1883"
+      SENSOR_INTERVAL_SEC: "2"
+    depends_on:
+      - mqtt
+
+  actuator_vehicle_1:
+    build:
+      context: ./services/actuator-simulator
+    environment:
+      ACTUATOR_DEVICE_ID: actuator-v1
+      ACTUATOR_VEHICLE_ID: vehicle-1
+      ACTUATOR_MQTT_BROKER: mqtt
+      ACTUATOR_MQTT_PORT: "1883"
+    depends_on:
+      - mqtt
+
+  actuator_vehicle_2:
+    build:
+      context: ./services/actuator-simulator
+    environment:
+      ACTUATOR_DEVICE_ID: actuator-v2
+      ACTUATOR_VEHICLE_ID: vehicle-2
+      ACTUATOR_MQTT_BROKER: mqtt
+      ACTUATOR_MQTT_PORT: "1883"
+    depends_on:
+      - mqtt
+
+  observer_cli:
+    build:
+      context: ./services/observer-cli
+    profiles:
+      - tools
+    environment:
+      OBSERVER_MANAGER_BASE_URL: http://manager:8000
+    depends_on:
+      - manager
+    entrypoint: ["sleep", "infinity"]
+
+  observer_ui:
+    build:
+      context: ./services/observer-ui
+    environment:
+      OBSERVER_MANAGER_BASE_URL: http://manager:8000
+    depends_on:
+      - manager
+    ports:
+      - "3000:3000"
